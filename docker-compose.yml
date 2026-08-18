@@ -1,0 +1,74 @@
+name: qg360-shortener
+
+services:
+  db:
+    image: postgres:16.14-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${DB_NAME:-shlink}
+      POSTGRES_USER: ${DB_USER:-shlink}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Defina DB_PASSWORD no arquivo .env}
+    volumes:
+      - qg360_shortener_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "shlink", "-d", "shlink"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+    networks:
+      - qg360_shortener_net
+
+  shlink:
+    image: shlinkio/shlink:5.1.4
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DEFAULT_DOMAIN: ${DEFAULT_DOMAIN:-vai.flavinha.net.br}
+      IS_HTTPS_ENABLED: ${IS_HTTPS_ENABLED:-true}
+      DB_DRIVER: ${DB_DRIVER:-postgres}
+      DB_HOST: ${DB_HOST:-db}
+      DB_NAME: ${DB_NAME:-shlink}
+      DB_USER: ${DB_USER:-shlink}
+      DB_PASSWORD: ${DB_PASSWORD:?Defina DB_PASSWORD no arquivo .env}
+      TIMEZONE: ${TIMEZONE:-America/Cuiaba}
+      REDIRECT_STATUS_CODE: "302"
+      REDIRECT_CACHE_LIFETIME: "0"
+      ANONYMIZE_REMOTE_ADDR: "true"
+      GEOLITE_LICENSE_KEY: ${GEOLITE_LICENSE_KEY:-}
+      CACHE_NAMESPACE: qg360-shortener
+    expose:
+      - "8080"
+    volumes:
+      - qg360_shortener_geolite:/etc/shlink/data
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1:8080/rest/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+    networks:
+      - qg360_shortener_net
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.qg360-shortener.rule=Host(`vai.flavinha.net.br`)"
+      - "traefik.http.routers.qg360-shortener.entrypoints=websecure"
+      - "traefik.http.routers.qg360-shortener.tls=true"
+      - "traefik.http.routers.qg360-shortener.tls.certresolver=letsencrypt"
+      - "traefik.http.services.qg360-shortener.loadbalancer.server.port=8080"
+      - "traefik.http.middlewares.qg360-shortener-sec.headers.contenttypenosniff=true"
+      - "traefik.http.middlewares.qg360-shortener-sec.headers.referrerpolicy=no-referrer-when-downgrade"
+      - "traefik.http.routers.qg360-shortener.middlewares=qg360-shortener-sec"
+
+volumes:
+  qg360_shortener_pgdata:
+    name: qg360_shortener_pgdata
+  qg360_shortener_geolite:
+    name: qg360_shortener_geolite
+
+networks:
+  qg360_shortener_net:
+    name: qg360_shortener_net
+    driver: bridge
